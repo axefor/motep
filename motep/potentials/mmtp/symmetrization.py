@@ -53,6 +53,7 @@ class TimeReversalSymmetryMixin:
         "dqdeps",
         "dqdmis",
     )
+    _TRS_RADIAL_MBD: ClassVar[tuple[str, ...]] = ("dvdcs", "dgdcs", "dsdcs", "dgmdcs")
     _TRS_MINUS_MBD: ClassVar[tuple[str, ...]] = ("dbdmis", "dgmdcs", "onsite_dphi")
     _TRS_MINUS_RBD: ClassVar[tuple[str, ...]] = ("dqdmis",)
 
@@ -61,16 +62,21 @@ class TimeReversalSymmetryMixin:
         """Whether the magnetic basis needs energy-level ``+/-m`` symmetrization."""
         return self.mtp_data.magnetic_basis.type in self._MAG_TRS_SYMMETRIZED_TYPES
 
-    def _snapshot_basis_arrays(self) -> tuple[dict, dict]:
-        """Copy the populated basis-data arrays out of ``mbd``/``rbd``."""
+    def _snapshot_basis_arrays(self, *, radial: bool = True) -> tuple[dict, dict]:
+        """Copy the populated basis-data arrays out of ``mbd``/``rbd``.
+
+        ``radial=False`` skips ``rbd`` and the radial-coefficient Jacobians, which
+        a linear-only pass leaves untouched.
+        """
         mbd = {
             n: getattr(self.mbd, n).copy()
             for n in self._TRS_MBD_ARRAYS
             if isinstance(getattr(self.mbd, n, None), np.ndarray)
+            and (radial or n not in self._TRS_RADIAL_MBD)
         }
         rbd = {
             n: getattr(self.rbd, n).copy()
-            for n in self._TRS_RBD_ARRAYS
+            for n in (self._TRS_RBD_ARRAYS if radial else ())
             if isinstance(getattr(self.rbd, n, None), np.ndarray)
         }
         return mbd, rbd
@@ -114,14 +120,26 @@ class TimeReversalSymmetryMixin:
         *,
         jac: bool,
         mgrad: bool,
+        radial: bool = True,
     ) -> tuple:
+        kw = {} if radial else {"radial": False}
         if not self._trs_symmetrized:
-            return self._calculate_raw(atoms, magmoms, jac=jac, mgrad=mgrad)
+            return self._calculate_raw(atoms, magmoms, jac=jac, mgrad=mgrad, **kw)
 
-        e_p, f_p, s_p, mg_p = self._calculate_raw(atoms, magmoms, jac=jac, mgrad=mgrad)
-        snap_p = self._snapshot_basis_arrays()
+        e_p, f_p, s_p, mg_p = self._calculate_raw(
+            atoms,
+            magmoms,
+            jac=jac,
+            mgrad=mgrad,
+            **kw,
+        )
+        snap_p = self._snapshot_basis_arrays(radial=radial)
         e_m, f_m, s_m, mg_m = self._calculate_raw(
-            atoms, -magmoms, jac=jac, mgrad=mgrad
+            atoms,
+            -magmoms,
+            jac=jac,
+            mgrad=mgrad,
+            **kw,
         )
         self._combine_basis_in_place(snap_p)
         # ``mgrad`` is the odd part under ``m -> -m``, hence the relative sign;

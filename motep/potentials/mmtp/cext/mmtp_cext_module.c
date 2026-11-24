@@ -385,11 +385,12 @@ static PyObject *py_calc_mag_train(PyObject *self, PyObject *args, PyObject *kwa
 {
     PyArrayObject *js_arr, *rs_arr, *ms_arr, *itypes_arr, *jtypes_arr;
     PyObject *mtp_data_obj, *rbd_obj, *mbd_obj;
+    int radial = 1;
 
-    static char *kwlist[] = {"js", "rs", "ms", "itypes", "jtypes", "mtp_data", "rbd", "mbd", NULL};
+    static char *kwlist[] = {"js", "rs", "ms", "itypes", "jtypes", "mtp_data", "rbd", "mbd", "radial", NULL};
 
     if (!PyArg_ParseTupleAndKeywords(
-            args, kwargs, "O!O!O!O!O!OOO",
+            args, kwargs, "O!O!O!O!O!OOO|p",
             kwlist,
             &PyArray_Type, &js_arr,
             &PyArray_Type, &rs_arr,
@@ -398,7 +399,8 @@ static PyObject *py_calc_mag_train(PyObject *self, PyObject *args, PyObject *kwa
             &PyArray_Type, &jtypes_arr,
             &mtp_data_obj,
             &rbd_obj,
-            &mbd_obj))
+            &mbd_obj,
+            &radial))
         return NULL;
 
     /* All owned references, NULL-initialized for safe Py_XDECREF in cleanup */
@@ -602,7 +604,8 @@ static PyObject *py_calc_mag_train(PyObject *self, PyObject *args, PyObject *kwa
         (double *)PyArray_DATA(mbd_dvdcs_arr),
         (double *)PyArray_DATA(mbd_dgdcs_arr),
         (double *)PyArray_DATA(mbd_dsdcs_arr),
-        (double *)PyArray_DATA(mbd_onsite_phi_arr));
+        (double *)PyArray_DATA(mbd_onsite_phi_arr),
+        radial);
 
     result = (PyObject *)energies_arr;
     energies_arr = NULL;
@@ -652,11 +655,12 @@ static PyObject *py_calc_mag_train_mgrad(PyObject *self, PyObject *args, PyObjec
 {
     PyArrayObject *js_arr, *rs_arr, *ms_arr, *itypes_arr, *jtypes_arr;
     PyObject *mtp_data_obj, *rbd_obj, *mbd_obj;
+    int radial = 1;
 
-    static char *kwlist[] = {"js", "rs", "ms", "itypes", "jtypes", "mtp_data", "rbd", "mbd", NULL};
+    static char *kwlist[] = {"js", "rs", "ms", "itypes", "jtypes", "mtp_data", "rbd", "mbd", "radial", NULL};
 
     if (!PyArg_ParseTupleAndKeywords(
-            args, kwargs, "O!O!O!O!O!OOO",
+            args, kwargs, "O!O!O!O!O!OOO|p",
             kwlist,
             &PyArray_Type, &js_arr,
             &PyArray_Type, &rs_arr,
@@ -665,7 +669,8 @@ static PyObject *py_calc_mag_train_mgrad(PyObject *self, PyObject *args, PyObjec
             &PyArray_Type, &jtypes_arr,
             &mtp_data_obj,
             &rbd_obj,
-            &mbd_obj))
+            &mbd_obj,
+            &radial))
         return NULL;
 
     /* All owned references, NULL-initialized for safe Py_XDECREF in cleanup */
@@ -888,7 +893,8 @@ static PyObject *py_calc_mag_train_mgrad(PyObject *self, PyObject *args, PyObjec
         (double *)PyArray_DATA(mbd_dsdcs_arr),
         (double *)PyArray_DATA(mbd_onsite_phi_arr),
         (double *)PyArray_DATA(mbd_onsite_dphi_arr),
-        (double *)PyArray_DATA(onsite_mgrad_arr));
+        (double *)PyArray_DATA(onsite_mgrad_arr),
+        radial);
 
     /* N steals refs — NULL out so cleanup's Py_XDECREF is a no-op for these */
     result = Py_BuildValue("(NN)", energies_arr, onsite_mgrad_arr);
