@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -17,6 +18,8 @@ from motep.potentials.mtp.data import get_types
 
 from .data import MagMTPData
 from .symmetrization import TimeReversalSymmetryMixin
+
+logger = logging.getLogger(__name__)
 
 
 def _ensure_collinear_magmoms(
@@ -58,6 +61,18 @@ def _ensure_collinear_magmoms(
         else:
             magmoms = np.zeros(magmoms.shape[0])
     return np.asarray(magmoms, dtype=np.float64)
+
+
+def _magmom_bounds(
+    types: npt.NDArray[np.int_],
+    mtp_data: MagMTPData,
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Per-atom ``(min, max)`` of the magnetic basis."""
+    mb = mtp_data.magnetic_basis
+    shape = (mtp_data.species_count,)
+    lo = np.broadcast_to(np.asarray(mb.min, dtype=float), shape)[types]
+    hi = np.broadcast_to(np.asarray(mb.max, dtype=float), shape)[types]
+    return lo, hi
 
 
 class MagModeBase(ModeBase):
@@ -186,6 +201,7 @@ class MagEngineBase(TimeReversalSymmetryMixin, MagModeBase, EngineBase):
 
         """
         self._last_state: tuple | None = None
+        self._magmom_excess_warned = 0.0
         self.update(MagMTPData.from_base(mtp_data))
         self.results = {}
         self.neighbor_list = None
@@ -272,6 +288,28 @@ class MagEngineBase(TimeReversalSymmetryMixin, MagModeBase, EngineBase):
         self._require_train(mgrad=mgrad)
         return self._run_mag(atoms, magmoms, jac=True, mgrad=mgrad)
 
+    def _warn_if_magmoms_outside_basis(
+        self,
+        atoms: Atoms,
+        magmoms: npt.NDArray[np.float64],
+    ) -> None:
+        """Warn when a moment lies further outside the magnetic basis than before."""
+        if magmoms.size == 0:
+            return
+        lo, hi = _magmom_bounds(get_types(atoms, self.mtp_data.species), self.mtp_data)
+        excess = np.maximum(lo - magmoms, magmoms - hi)
+        i = int(np.argmax(excess))
+        if excess[i] <= self._magmom_excess_warned:
+            return
+        self._magmom_excess_warned = float(excess[i])
+        logger.warning(
+            "Magnetic moment %s of atom %d is outside the magnetic basis [%s, %s].",
+            f"{magmoms[i]:.6f}",
+            i,
+            f"{lo[i]:.6f}",
+            f"{hi[i]:.6f}",
+        )
+
     def _run_mag(
         self,
         atoms: Atoms,
@@ -285,6 +323,7 @@ class MagEngineBase(TimeReversalSymmetryMixin, MagModeBase, EngineBase):
             self.initialize_basis_data(atoms)
 
         magmoms = _ensure_collinear_magmoms(atoms, magmoms)
+        self._warn_if_magmoms_outside_basis(atoms, magmoms)
 
         energies, forces, stress, mg = self._calculate(
             atoms, magmoms, jac=jac, mgrad=mgrad
