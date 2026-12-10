@@ -43,6 +43,18 @@ class SymmetricBasisData:
         super().__setattr__(name, value)
 
 
+# Integer selector per magnetic basis type, mirroring
+# ``MagEngineBase.MAG_BASIS_TYPE_MAP`` but kept here so callers can map basis
+# layouts without importing a (numba-heavy) engine.
+MAG_BASIS_TYPE_MAP: dict[str, int] = {
+    "Chebyshev": 0,
+    "BChebyshev": 0,
+    "ChebyshevEven": 2,
+    "BChebyshevEven": 2,
+    "RBAnyMagn": 0,
+}
+
+
 @dataclass
 class MagMTPData(MTPData):
     """Subclass of `dict` to handle MTP parameters."""

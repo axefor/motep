@@ -7,6 +7,9 @@ import numpy as np
 import numpy.typing as npt
 from ase import Atoms
 
+#: Magnetic basis types whose site energy is the time-reversal average.
+MAG_TRS_SYMMETRIZED_TYPES: frozenset[str] = frozenset({"RBAnyMagn"})
+
 
 class TimeReversalSymmetryMixin:
     """Energy-level ``+/-m`` time-reversal symmetrization for magnetic MTP engines.
@@ -27,9 +30,6 @@ class TimeReversalSymmetryMixin:
         13(1), 19728.
 
     """
-
-    # Magnetic basis types whose site energy is the time-reversal average.
-    _MAG_TRS_SYMMETRIZED_TYPES: ClassVar[frozenset[str]] = frozenset({"RBAnyMagn"})
 
     # Basis-data arrays combined across the ``+m`` and ``-m`` passes. Each
     # depends linearly of a single pass; arrays that are first derivatives with
@@ -59,7 +59,7 @@ class TimeReversalSymmetryMixin:
     @property
     def _trs_symmetrized(self) -> bool:
         """Whether the magnetic basis needs energy-level ``+/-m`` symmetrization."""
-        return self.mtp_data.magnetic_basis.type in self._MAG_TRS_SYMMETRIZED_TYPES
+        return self.mtp_data.magnetic_basis.type in MAG_TRS_SYMMETRIZED_TYPES
 
     def _snapshot_basis_arrays(self) -> tuple[dict, dict]:
         """Copy the populated basis-data arrays out of ``mbd``/``rbd``."""
