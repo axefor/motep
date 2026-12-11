@@ -16,6 +16,7 @@ from motep.optimizers.gauss_newton.lm import GaussNewtonLM, LMOptions
 from motep.optimizers.gauss_newton.motep_problem import MotepProblem
 from motep.optimizers.gauss_newton.varpro import (
     ReducedLMOptions,
+    SchurLM,
     VarPro,
 )
 from motep.optimizers.radial_normalization import RadialDataNormalizer
@@ -87,6 +88,13 @@ class LMOptimizer(RegularizedObjective, ParallelOptimizerBase):
             self.loss.mtp_data,
             self._radial_block_slice(),
         )
+
+
+class SchurLMOptimizer(LMOptimizer):
+    """Optimizer using :class:`SchurLM`."""
+
+    _Solver = SchurLM
+    _Options = MotepReducedLMOptions
 
 
 class VarProOptimizer(LMOptimizer):

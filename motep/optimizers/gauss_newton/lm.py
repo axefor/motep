@@ -49,6 +49,8 @@ class System(NamedTuple):
     grad: _Vec
     hess: npt.NDArray[np.float64]
     expand: Callable[[_Vec], _Vec]
+    #: Gradient outside the step space; it must also vanish at convergence.
+    other_grad: _Vec = np.empty(0)
 
 
 #: Builds the :class:`System` at a parameter vector.
@@ -199,7 +201,8 @@ class LMLoop:
         nit = 0  # accepted iterations
         nfev = 1  # objective evaluations
         while nit < self.opts.maxiter and nfev < self.opts.maxfun:
-            if sys.grad.size and np.max(np.abs(sys.grad)) < self.opts.gtol:
+            grad = np.concatenate((sys.grad, sys.other_grad))
+            if grad.size and np.max(np.abs(grad)) < self.opts.gtol:
                 logger.info("LM converged: |grad|_inf < gtol")
                 break
             trial = self._trial(x, sys, lam)

@@ -2,7 +2,10 @@
 
 The linear block ``L`` of a :class:`~.problem.SeparableProblem` is eliminated by
 a Schur complement, and the LM loop damps only the nonlinear block ``N``.
-:class:`VarPro` solves for the optimal ``L`` at each trial.
+
+- :class:`SchurLM` keeps the linearized ``L`` at each trial (joint
+  Gauss-Newton).
+- :class:`VarPro` solves for the optimal ``L`` at each trial.
 """
 
 import logging
@@ -116,7 +119,8 @@ class ReducedLM(GaussNewtonLM):
                 dx[:n_lin] = self._min_norm(x[:n_lin], -(vec_g_l + mat_h_ln @ step))
             return dx
 
-        return System(value, g_eff, h_eff, expand)
+        g_l = hess[:n_lin, :n_lin] @ vec_g_l  # g_L within the range of H_LL
+        return System(value, g_eff, h_eff, expand, g_l)
 
     def _reduce(
         self,
@@ -234,6 +238,24 @@ class ReducedLM(GaussNewtonLM):
         null = np.zeros((self._n_lin, basis.shape[1]))
         null[idx] = basis
         return null
+
+
+class SchurLM(ReducedLM):
+    """Reduced LM that keeps the linearized ``L`` at each trial.
+
+    References
+    ----------
+    .. [1] Kaufman, BIT 15, 49 (1975).
+    .. [2] Ruhe & Wedin, SIAM Rev. 22, 318 (1980).
+
+    """
+
+    def _refit_linear(  # noqa: PLR6301
+        self,
+        x: npt.NDArray[np.float64],
+    ) -> npt.NDArray[np.float64]:
+        """Return ``x`` unchanged."""
+        return x
 
 
 class VarPro(ReducedLM):

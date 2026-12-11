@@ -4,6 +4,7 @@ from motep.optimizers.base import ParallelOptimizerBase
 from motep.optimizers.ga import GeneticAlgorithmOptimizer
 from motep.optimizers.gauss_newton import (
     LMOptimizer,
+    SchurLMOptimizer,
     VarProOptimizer,
 )
 from motep.optimizers.ideal import NoInteractionOptimizer
@@ -35,6 +36,7 @@ def make_optimizer(optimizer: str) -> type[ParallelOptimizerBase]:
         "DE": ScipyDifferentialEvolutionOptimizer,
         "LLS": LLSOptimizer,
         "LM": LMOptimizer,
+        "SchurLM": SchurLMOptimizer,
         "VarPro": VarProOptimizer,
         "Rescale": RescaleOptimizer,
         "randomize": Randomizer,

@@ -12,6 +12,7 @@ from motep.optimizers import make_optimizer
 from motep.optimizers.gauss_newton import (
     LMOptimizer,
     ReducedLMOptions,
+    SchurLM,
     VarPro,
 )
 from motep.optimizers.gauss_newton.lm import (
@@ -159,12 +160,12 @@ def test_lm_rejects_unknown_option(data_path: pathlib.Path) -> None:
 
 
 def test_options_hierarchy_is_cumulative(data_path: pathlib.Path) -> None:
-    """``rcond`` is a VarPro knob: accepted by VarPro, rejected by plain LM."""
+    """``rcond`` is a VarPro knob: accepted by SchurLM, rejected by plain LM."""
     loss, mtp = _make_mag_loss(data_path, 2, LossSetting())
     mtp.initialize(rng=np.random.default_rng(0))
     with pytest.raises(TypeError, match="rcond"):
         make_optimizer("LM")(loss).optimize(rcond=1e-8)
-    make_optimizer("VarPro")(loss).optimize(
+    make_optimizer("SchurLM")(loss).optimize(
         maxiter=2,
         rcond=1e-8,
         linear_ridge=1e-6,
@@ -192,7 +193,7 @@ def test_lm_reduces_loss(level: int, data_path: pathlib.Path) -> None:
 
 @pytest.mark.parametrize("level", [2, 4, 6])
 def test_varpro_matches_lm(level: int, data_path: pathlib.Path) -> None:
-    """``VarPro`` reduces the loss and matches or beats joint ``LM``."""
+    """``SchurLM`` reduces the loss and matches or beats joint ``LM``."""
     setting = LossSetting(
         energy_weight=1.0,
         forces_weight=0.01,
@@ -210,7 +211,7 @@ def test_varpro_matches_lm(level: int, data_path: pathlib.Path) -> None:
     # VarPro LM from the same init.
     loss_vp, mtp_vp = _make_mag_loss(data_path, level, setting)
     mtp_vp.initialize(rng=np.random.default_rng(0))
-    optimizer = make_optimizer("VarPro")(loss_vp)
+    optimizer = make_optimizer("SchurLM")(loss_vp)
     n_lin = optimizer.loss.linear_block_size()
     optimizer.optimize(maxiter=50, radial_data_normalization=False)
     end_vp = loss_vp(mtp_vp.parameters)
@@ -258,7 +259,7 @@ def test_varpro_multicomponent_matches_lm(
     level: int,
     data_path: pathlib.Path,
 ) -> None:
-    """``VarPro`` fits a 3-species potential, matching or beating joint ``LM``.
+    """``SchurLM`` fits a 3-species potential, matching or beating joint ``LM``.
 
     Exercises the linear/radial block split (here the radial block carries all
     ``species_count**2`` species-pair blocks) on a genuine multi-component model.
@@ -275,7 +276,7 @@ def test_varpro_multicomponent_matches_lm(
 
     # VarPro LM from the same init.
     loss_vp, mtp_vp = _make_multi_loss(data_path, level, setting)
-    make_optimizer("VarPro")(loss_vp).optimize(maxiter=50)
+    make_optimizer("SchurLM")(loss_vp).optimize(maxiter=50)
     end_vp = loss_vp(mtp_vp.parameters)
 
     assert end_vp <= start
@@ -444,9 +445,9 @@ def test_linear_ridge_projects_onto_ridge_solution(data_path: pathlib.Path) -> N
 
 
 def test_gn_counts_match_iterations(data_path: pathlib.Path) -> None:
-    """The logged counters reflect the real engine passes of LM and VarPro."""
+    """The logged counters reflect the real engine passes of LM, Schur LM and VarPro."""
     setting = LossSetting(energy_weight=1.0, forces_weight=0.01, stress_weight=0.001)
-    for name in ("LM", "VarPro"):
+    for name in ("LM", "SchurLM", "VarPro"):
         loss, _ = _make_multi_loss(data_path, 2, setting)
         optimizer = make_optimizer(name)(loss)
         optimizer.optimize(maxiter=5, ftol=0.0)
@@ -459,10 +460,24 @@ def test_gn_counts_match_iterations(data_path: pathlib.Path) -> None:
         assert counts["project"] == ridge_pass + refits
 
 
+@pytest.mark.parametrize("level", [2, 4])
+def test_varpro_matches_schur_lm(level: int, data_path: pathlib.Path) -> None:
+    """``VarPro`` reaches at least ``SchurLM``'s loss."""
+    setting = LossSetting(energy_weight=1.0, forces_weight=0.01, stress_weight=0.001)
+    ends = {}
+    for name in ("SchurLM", "VarPro"):
+        loss, mtp_data = _make_multi_loss(data_path, level, setting)
+        start = loss(mtp_data.parameters)
+        make_optimizer(name)(loss).optimize(maxiter=50)
+        ends[name] = loss(mtp_data.parameters)
+        assert ends[name] <= start
+    assert ends["VarPro"] <= ends["SchurLM"] * (1.0 + 1e-2) + 1e-9
+
+
 def test_varpro_species_offsets_stay_min_norm(
     data_path: pathlib.Path,
 ) -> None:
-    """With one training composition, ``VarPro`` keeps the offsets min-norm.
+    """With one training composition, ``SchurLM`` keeps the offsets min-norm.
 
     Shifting the offsets along the composition null space leaves every energy
     unchanged, so the loss cannot pin them; the optimizer must not drift there.
@@ -470,7 +485,7 @@ def test_varpro_species_offsets_stay_min_norm(
     setting = LossSetting(energy_weight=1.0, forces_weight=0.01, stress_weight=0.001)
     loss, mtp_data = _make_multi_loss(data_path, 8, setting)
     counts = np.unique(loss.images[0].numbers, return_counts=True)[1].astype(float)
-    make_optimizer("VarPro")(loss).optimize(maxiter=50)
+    make_optimizer("SchurLM")(loss).optimize(maxiter=50)
     offsets = mtp_data.species_coeffs
     null = offsets - (offsets @ counts) / (counts @ counts) * counts
     assert np.max(np.abs(null)) < 1e-8 * np.max(np.abs(offsets))
@@ -549,24 +564,37 @@ def test_linear_ridge_below_cutoff_is_rejected() -> None:
     assert ReducedLMOptions(linear_ridge=0.0).linear_ridge == 0.0
 
 
-def test_varpro_fits_without_motep() -> None:
-    """``VarPro`` fits a plain separable problem with no motep part."""
+@pytest.mark.parametrize("solver_cls", [SchurLM, VarPro])
+def test_reduced_solvers_fit_without_motep(solver_cls: type) -> None:
+    """``SchurLM`` and ``VarPro`` fit a plain separable problem with no motep part."""
     t = np.linspace(0.0, 4.0, 40)
     problem = _OffsetExponential(t, 2.5 * np.exp(-1.3 * t) + 0.4)
-    solver = VarPro(problem)
+    solver = solver_cls(problem)
     opts = ReducedLMOptions(maxiter=100, gtol=1e-14, ftol=0.0)
     solver.setup(opts)
     x = solver.run(np.array([1.0, 0.0, 0.5]))
     np.testing.assert_allclose(x, [2.5, 0.4, 1.3], rtol=1e-7)
 
 
-def test_varpro_fits_radial_only(data_path: pathlib.Path) -> None:
-    """``VarPro`` runs with only the radial coefficients optimized."""
+def test_schur_lm_does_not_stop_with_unfitted_linear_block() -> None:
+    """A zero reduced gradient at the start is not convergence while ``L`` is off."""
+    t = np.linspace(0.0, 4.0, 40)
+    problem = _OffsetExponential(t, 2.5 * np.exp(-1.3 * t) + 0.4)
+    solver = SchurLM(problem)
+    solver.setup(ReducedLMOptions(maxiter=100, gtol=1e-14, ftol=0.0, linear_ridge=0.0))
+    start = np.array([0.0, 0.0, 0.5])
+    x = solver.run(start)
+    assert problem.value(x) < 1e-3 * problem.value(start)
+
+
+@pytest.mark.parametrize("name", ["SchurLM", "VarPro"])
+def test_reduced_solvers_fit_radial_only(name: str, data_path: pathlib.Path) -> None:
+    """``SchurLM`` and ``VarPro`` run with only the radial coefficients optimized."""
     setting = LossSetting(energy_weight=1.0, forces_weight=0.01, stress_weight=0.001)
     loss, mtp_data = _make_multi_loss(data_path, 2, setting)
     mtp_data.optimized = ["radial_coeffs"]
     start = loss(mtp_data.parameters)
-    make_optimizer("VarPro")(loss, optimized=["radial_coeffs"]).optimize(maxiter=5)
+    make_optimizer(name)(loss, optimized=["radial_coeffs"]).optimize(maxiter=5)
     assert loss(mtp_data.parameters) <= start
 
 
@@ -577,7 +605,7 @@ def test_linear_solve_truncates_singular_block() -> None:
     a_l[:, 5] = a_l[:, 3] + a_l[:, 4]
     h_ll = a_l.T @ a_l
     rhs = a_l.T @ rng.standard_normal((50, 2))
-    solver = VarPro(_OffsetExponential(np.zeros(1), np.zeros(1)))
+    solver = SchurLM(_OffsetExponential(np.zeros(1), np.zeros(1)))
     sol = solver._solve_linear(h_ll, rhs)
     d = np.sqrt(np.diag(h_ll))
     reference = np.linalg.pinv(h_ll / np.outer(d, d), 1e-10) @ (rhs.T / d).T
